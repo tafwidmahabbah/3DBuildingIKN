@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebGIS 3D - Inventaris Bangunan</title>
+
+  <!-- Tailwind CSS untuk antarmuka pengguna modern & responsif -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Font Inter & JetBrains Mono untuk keterbacaan data spasial -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <!-- MapLibre GL JS (Open-Source, Gratis, Tanpa API Key) -->
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+  <!-- Three.js & OBJLoader untuk merender model 3D (.obj) di atas peta -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #0f172a;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Scrollbar untuk Panel Samping */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.05);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.4);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.7);
+    }
+    /* Penyesuaian Kontrol MapLibre */
+    .maplibregl-ctrl-bottom-right {
+      margin-bottom: 12px;
+      margin-right: 12px;
+    }
+    .maplibregl-popup-content {
+      border-radius: 12px !important;
+      padding: 14px !important;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25) !important;
+      font-family: 'Inter', sans-serif;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen select-none">
+
+  <!-- =====================================================================
+       KANVAS UTAMA PETA 3D (MAPLIBRE + THREE.JS)
+  ====================================================================== -->
+  <div id="map" class="absolute inset-0 w-full h-full z-0"></div>
+
+  <!-- =====================================================================
+       TOMBOL BUKA/TUTUP SIDEBAR (RESPONSIF MOBILE & DESKTOP)
+  ====================================================================== -->
+  <button
+    id="toggle-sidebar-btn"
+    title="Buka / Tutup Panel Inventaris"
+    class="fixed top-4 left-4 z-30 bg-slate-900/90 hover:bg-slate-800 text-white backdrop-blur-md border border-slate-700/80 shadow-xl rounded-xl p-3 flex items-center gap-2 transition-all duration-200"
+  >
+    <svg id="sidebar-icon-open" class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+    <span class="text-xs font-semibold tracking-wide hidden sm:inline">Panel WebGIS</span>
+  </button>
+
+  <!-- =====================================================================
+       TOP-RIGHT QUICK TOOLBAR (RESET KAMERA & PANDUAN GITHUB)
+  ====================================================================== -->
+  <div class="fixed top-4 right-4 z-20 flex flex-wrap items-center justify-end gap-2">
+    <!-- Pemilih Basemap Cepat -->
+    <div class="bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg rounded-xl p-1 flex items-center gap-1">
+      <button
+        data-basemap="osm"
+        class="basemap-btn active px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white transition"
+      >
+        OSM Standar
+      </button>
+      <button
+        data-basemap="topo"
+        class="basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition"
+      >
+        Topografi
+      </button>
+      <button
+        data-basemap="dark"
+        class="basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition"
+      >
+        Mode Gelap
+      </button>
+    </div>
+
+    <!-- Tombol Reset Sudut Pandang 3D -->
+    <button
+      id="reset-camera-btn"
+      title="Kembalikan Tampilan 3D Awal"
+      class="bg-white/95 hover:bg-slate-50 text-slate-700 backdrop-blur-md border border-slate-200 shadow-lg rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5 transition"
+    >
+      <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+      </svg>
+      <span class="hidden md:inline">Fokus Utama</span>
+    </button>
+
+    <!-- Tombol Panduan GitHub -->
+    <button
+      id="open-guide-btn"
+      class="bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5 transition"
+    >
+      <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+        <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+      </svg>
+      <span>Cara Pasang di GitHub</span>
+    </button>
+  </div>
+
+  <!-- =====================================================================
+       SIDE PANEL KIRI: KONTROL LAYER, QUERY BANGUNAN, & SIMBOLOGI WARNA
+  ====================================================================== -->
+  <aside
+    id="sidebar-panel"
+    class="fixed top-16 left-4 bottom-4 w-[calc(100vw-2rem)] sm:w-96 z-20 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-2xl flex flex-col overflow-hidden transition-transform duration-300 ease-in-out"
+  >
+    <!-- Header Panel -->
+    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-sky-950 text-white p-4 shrink-0">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="inline-block px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30 rounded-full mb-1">
+            3D Spatial Asset System
+          </span>
+          <h1 class="text-base font-bold leading-tight">Inventaris Bangunan 3D</h1>
+          <p class="text-xs text-slate-300 mt-0.5">OpenStreetMap + Model OBJ (Three.js)</p>
+        </div>
+        <div class="bg-white/10 p-2.5 rounded-xl border border-white/10">
+          <svg class="w-6 h-6 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Ringkasan Statistik Cepat -->
+      <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/10 text-center">
+        <div class="bg-white/5 rounded-lg py-1.5 px-1">
+          <div id="stat-total-buildings" class="text-sm font-bold text-white">3</div>
+          <div class="text-[10px] text-slate-300">Total Aset</div>
+        </div>
+        <div class="bg-white/5 rounded-lg py-1.5 px-1">
+          <div id="stat-total-area" class="text-sm font-bold text-sky-300">7.450 m²</div>
+          <div class="text-[10px] text-slate-300">Total Luas</div>
+        </div>
+        <div class="bg-white/5 rounded-lg py-1.5 px-1">
+          <div id="stat-obj-status" class="text-xs font-bold text-emerald-400 pt-0.5">Siap 3D</div>
+          <div class="text-[10px] text-slate-300">Status OBJ</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigasi Tab di Dalam Side Panel -->
+    <div class="grid grid-cols-3 bg-slate-100 p-1 border-b border-slate-200 shrink-0 text-xs font-semibold">
+      <button
+        data-tab="tab-query"
+        class="sidebar-tab active py-2 rounded-lg bg-white text-sky-700 shadow-sm transition"
+      >
+        1. Query & Lokasi
+      </button>
+      <button
+        data-tab="tab-layers"
+        class="sidebar-tab py-2 rounded-lg text-slate-600 hover:text-slate-900 transition"
+      >
+        2. Kontrol Layer
+      </button>
+      <button
+        data-tab="tab-style"
+        class="sidebar-tab py-2 rounded-lg text-slate-600 hover:text-slate-900 transition"
+      >
+        3. Warna & OBJ
+      </button>
+    </div>
+
+    <!-- Konten Scrollable Panel -->
+    <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+      <!-- =================================================================
+           TAB 1: QUERY & NAVIGASI BANGUNAN (MENUJU BANGUNAN TERTENTU)
+      ================================================================== -->
+      <div id="tab-query" class="tab-content space-y-4">
+        <!-- Pencarian & Filter Kondisi -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            Cari & Menuju Bangunan
+          </label>
+          <div class="relative">
+            <input
+              type="text"
+              id="building-search"
+              placeholder="Ketik nama bangunan atau kode aset..."
+              class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+            />
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </div>
+
+          <!-- Filter Berdasarkan Kondisi Bangunan -->
+          <div class="flex items-center gap-1.5 pt-1">
+            <span class="text-[11px] font-medium text-slate-500">Filter Kondisi:</span>
+            <select
+              id="condition-filter"
+              class="flex-1 text-xs bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="ALL">Semua Kondisi Bangunan</option>
+              <option value="Baik">Kondisi: Baik</option>
+              <option value="Renovasi">Kondisi: Perlu Renovasi</option>
+              <option value="Rusak Ringan">Kondisi: Rusak Ringan</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Daftar Bangunan Inventaris (Klik untuk Fly-To) -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Daftar Aset 3D</span>
+            <span class="text-[11px] text-slate-500">Klik untuk terbang ke lokasi</span>
+          </div>
+          <div id="building-list" class="space-y-2">
+            <!-- Item bangunan dirender otomatis oleh JavaScript -->
+          </div>
+        </div>
+
+        <!-- Kartu Detail Informasi Atribut Bangunan Terpilih -->
+        <div id="selected-building-card" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span id="detail-code" class="font-mono-code text-[11px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded">
+                AST-001
+              </span>
+              <h3 id="detail-name" class="text-sm font-bold text-slate-900 mt-1">
+                Gedung Utama Rektorat (Model OBJ)
+              </h3>
+            </div>
+            <span id="detail-condition-badge" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-700">
+              Baik
+            </span>
+          </div>
+
+          <p id="detail-desc" class="text-xs text-slate-600 leading-relaxed">
+            Fokus utama inventaris aset 3D. Memuat file model .obj secara langsung dari folder GitHub.
+          </p>
+
+          <!-- Tabel Atribut Spasial -->
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 text-xs">
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase">Fungsi Bangunan</span>
+              <span id="detail-function" class="font-semibold text-slate-800">Kantor Pusat</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase">Jumlah Lantai</span>
+              <span id="detail-floors" class="font-semibold text-slate-800">4 Lantai</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase">Luas Bangunan</span>
+              <span id="detail-area" class="font-semibold text-slate-800">3.200 m²</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block text-[10px] uppercase">Tahun Berdiri</span>
+              <span id="detail-year" class="font-semibold text-slate-800">2018</span>
+            </div>
+            <div class="col-span-2">
+              <span class="text-slate-400 block text-[10px] uppercase">Koordinat Geografis (Lon, Lat)</span>
+              <span id="detail-coords" class="font-mono-code text-[11px] text-slate-700">107.610120, -6.891480</span>
+            </div>
+            <div class="col-span-2">
+              <span class="text-slate-400 block text-[10px] uppercase">Sumber File 3D (.OBJ)</span>
+              <span id="detail-obj-path" class="font-mono-code text-[11px] text-indigo-600 break-all">./models/gedung_utama.obj</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           TAB 2: KONTROL LAYER (CEKLIS AKTIF / NONAKTIF LAYER)
+      ================================================================== -->
+      <div id="tab-layers" class="tab-content hidden space-y-4">
+        <div>
+          <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+            Visibilitas Layer Peta & 3D
+          </h3>
+          <p class="text-xs text-slate-500 mb-3">
+            Centang atau hilangkan centang untuk mengatur tampilan komponen WebGIS.
+          </p>
+
+          <div class="space-y-2.5">
+            <!-- Layer 1: Basemap OpenStreetMap -->
+            <label class="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="layer-basemap" checked class="w-4 h-4 text-sky-600 rounded focus:ring-sky-500" />
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Basemap OpenStreetMap</div>
+                  <div class="text-[11px] text-slate-500">Peta dasar jalan, batas wilayah & topografi</div>
+                </div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-sky-500"></span>
+            </label>
+
+            <!-- Layer 2: Model 3D Bangunan Utama (OBJ) -->
+            <label class="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="layer-3d-obj" checked class="w-4 h-4 text-sky-600 rounded focus:ring-sky-500" />
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Model 3D Bangunan (.OBJ)</div>
+                  <div class="text-[11px] text-slate-500">Objek 3D utama hasil pemodelan arsitektur</div>
+                </div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-indigo-600"></span>
+            </label>
+
+            <!-- Layer 3: Bangunan Konteks Sekitar (3D Extrusion) -->
+            <label class="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="layer-context-buildings" checked class="w-4 h-4 text-sky-600 rounded focus:ring-sky-500" />
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Bangunan Sekitar (Konteks 3D)</div>
+                  <div class="text-[11px] text-slate-500">Blok massa bangunan lingkungan sekitar</div>
+                </div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-slate-400"></span>
+            </label>
+
+            <!-- Layer 4: Marker & Label Nama Aset -->
+            <label class="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="layer-markers" checked class="w-4 h-4 text-sky-600 rounded focus:ring-sky-500" />
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Pin Lokasi & Label Gedung</div>
+                  <div class="text-[11px] text-slate-500">Penanda interaktif titik koordinat aset</div>
+                </div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+            </label>
+
+            <!-- Layer 5: Mode Wireframe (Rangka 3D) -->
+            <label class="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="layer-wireframe" class="w-4 h-4 text-sky-600 rounded focus:ring-sky-500" />
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Mode Wireframe (Jaring Mesh)</div>
+                  <div class="text-[11px] text-slate-500">Tampilkan struktur poligon/garis model OBJ</div>
+                </div>
+              </div>
+              <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Pengaturan Kemiringan Peta (Pitch 3D) -->
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+          <div class="flex justify-between text-xs">
+            <span class="font-bold text-slate-700">Sudut Kemiringan Kamera (Pitch)</span>
+            <span id="pitch-value" class="font-mono-code font-semibold text-sky-700">60°</span>
+          </div>
+          <input type="range" id="camera-pitch-slider" min="0" max="80" value="60" class="w-full accent-sky-600 cursor-pointer" />
+          <div class="flex justify-between text-[10px] text-slate-400">
+            <span>0° (Tampak Atas / 2D)</span>
+            <span>60° (Perspektif 3D)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           TAB 3: SIMBOLOGI WARNA & PREVIEW FILE .OBJ LOKAL
+      ================================================================== -->
+      <div id="tab-style" class="tab-content hidden space-y-4">
+        <!-- Query Warna Berdasarkan Atribut -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            Query Simbologi Warna 3D
+          </label>
+          <select
+            id="color-query-mode"
+            class="w-full text-xs bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+          >
+            <option value="custom">Warna Kustom (Pilih Manual per Gedung)</option>
+            <option value="condition">Klasifikasi Berdasarkan Kondisi Bangunan</option>
+            <option value="function">Klasifikasi Berdasarkan Fungsi Bangunan</option>
+          </select>
+
+          <!-- Legenda Dinamis saat Mode Klasifikasi Aktif -->
+          <div id="symbology-legend" class="hidden p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1.5">
+            <!-- Diisi dinamis oleh JS -->
+          </div>
+        </div>
+
+        <!-- Pemilih Warna Manual untuk Gedung Terpilih -->
+        <div id="manual-color-box" class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">Warna Gedung Terpilih:</span>
+            <input type="color" id="building-color-picker" value="#2563eb" class="w-8 h-8 rounded cursor-pointer border-0 bg-transparent" />
+          </div>
+          <!-- Preset Warna Cepat -->
+          <div class="flex flex-wrap gap-2">
+            <button data-color="#2563eb" class="color-swatch w-7 h-7 rounded-lg bg-blue-600 border-2 border-white shadow hover:scale-110 transition" title="Biru Korporat"></button>
+            <button data-color="#10b981" class="color-swatch w-7 h-7 rounded-lg bg-emerald-500 border-2 border-white shadow hover:scale-110 transition" title="Hijau Baik"></button>
+            <button data-color="#f59e0b" class="color-swatch w-7 h-7 rounded-lg bg-amber-500 border-2 border-white shadow hover:scale-110 transition" title="Kuning Renovasi"></button>
+            <button data-color="#ef4444" class="color-swatch w-7 h-7 rounded-lg bg-red-500 border-2 border-white shadow hover:scale-110 transition" title="Merah Prioritas"></button>
+            <button data-color="#8b5cf6" class="color-swatch w-7 h-7 rounded-lg bg-violet-500 border-2 border-white shadow hover:scale-110 transition" title="Ungu Laboratorium"></button>
+            <button data-color="#f8fafc" class="color-swatch w-7 h-7 rounded-lg bg-slate-100 border-2 border-slate-300 shadow hover:scale-110 transition" title="Putih Arsitektur"></button>
+          </div>
+        </div>
+
+        <!-- Transparansi, Skala & Rotasi Model 3D (Sangat berguna saat kalibrasi .OBJ!) -->
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <div class="text-xs font-bold text-slate-700">Kalibrasi Tampilan Model 3D</div>
+
+          <!-- Opacity -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-600">Transparansi (Opacity)</span>
+              <span id="opacity-val" class="font-mono-code font-semibold text-slate-800">100%</span>
+            </div>
+            <input type="range" id="model-opacity-slider" min="20" max="100" value="100" class="w-full accent-sky-600" />
+          </div>
+
+          <!-- Skala Model -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-600">Skala Ukuran OBJ</span>
+              <span id="scale-val" class="font-mono-code font-semibold text-slate-800">1.0x</span>
+            </div>
+            <input type="range" id="model-scale-slider" min="0.2" max="5.0" step="0.1" value="1.0" class="w-full accent-sky-600" />
+          </div>
+
+          <!-- Rotasi Z / Heading -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-600">Rotasi Arah Gedung (Azimuth)</span>
+              <span id="rotation-val" class="font-mono-code font-semibold text-slate-800">0°</span>
+            </div>
+            <input type="range" id="model-rotation-slider" min="0" max="360" step="5" value="0" class="w-full accent-sky-600" />
+          </div>
+        </div>
+
+        <!-- Fitur Uji Coba Upload File .OBJ Langsung dari Komputer -->
+        <div class="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-xl space-y-2">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-indigo-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span class="text-xs font-bold text-indigo-950">Uji Coba File .OBJ Anda Sekarang</span>
+          </div>
+          <p class="text-[11px] text-indigo-800 leading-relaxed">
+            Pilih file <code class="font-mono-code bg-white px-1 rounded">.obj</code> dari laptop Anda untuk langsung melihatnya di atas peta OpenStreetMap sebelum di-upload ke GitHub.
+          </p>
+          <label class="block w-full text-center py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg cursor-pointer shadow transition">
+            <span>Pilih File .OBJ dari Perangkat...</span>
+            <input type="file" id="upload-obj-input" accept=".obj" class="hidden" />
+          </label>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Footer Kecil di Side Panel -->
+    <div class="px-4 py-2.5 bg-slate-100 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between shrink-0">
+      <span>Basemap: © OpenStreetMap</span>
+      <span id="cursor-coords" class="font-mono-code text-[10px]">107.6101, -6.8915</span>
+    </div>
+  </aside>
+
+  <!-- =====================================================================
+       TOAST NOTIFICATION (PENGGANTI ALERT YANG MODERN)
+  ====================================================================== -->
+  <div
+    id="toast-notification"
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700 text-xs font-medium flex items-center gap-2.5 opacity-0 pointer-events-none transition-opacity duration-300"
+  >
+    <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toast-message">Pesan status sistem</span>
+  </div>
+
+  <!-- =====================================================================
+       MODAL PANDUAN DEPLOY KE GITHUB PAGES
+  ====================================================================== -->
+  <div
+    id="github-guide-modal"
+    class="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm hidden items-center justify-center p-4"
+  >
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-fade-in">
+      <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <h2 class="text-sm font-bold">Panduan Upload WebGIS & File .OBJ ke GitHub</h2>
+        </div>
+        <button id="close-guide-btn" class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
+      </div>
+
+      <div class="p-5 space-y-3 text-xs text-slate-700 leading-relaxed max-h-[75vh] overflow-y-auto">
+        <p>
+          Script HTML ini sudah dirancang agar bisa berjalan sebagai <strong>Static WebGIS di GitHub Pages</strong> tanpa perlu server backend khusus. Ikuti 3 langkah berikut:
+        </p>
+
+        <div class="bg-slate-900 text-slate-100 p-3.5 rounded-xl font-mono-code text-[11px] space-y-1">
+          <div class="text-slate-400"># 1. Susun struktur folder di Repository GitHub Anda:</div>
+          <div>📁 repository-webgis-anda/</div>
+          <div> ├── 📄 <span class="text-sky-400 font-bold">index.html</span> <span class="text-slate-400">(File script ini)</span></div>
+          <div> └── 📁 <span class="text-amber-300 font-bold">models/</span></div>
+          <div>      └── 🧊 <span class="text-emerald-400 font-bold">gedung_utama.obj</span> <span class="text-slate-400">(File 3D Anda)</span></div>
+        </div>
+
+        <ol class="list-decimal pl-4 space-y-2">
+          <li>
+            <strong>Sesuaikan Koordinat & Nama File:</strong> Buka file <code class="bg-slate-100 px-1 rounded font-mono-code">index.html</code> ini dengan Notepad / VS Code, lalu cari bagian <code class="bg-slate-100 px-1 rounded font-mono-code">BUILDINGS_CONFIG</code> di bagian paling atas kode JavaScript. Ubah <code class="bg-slate-100 px-1 rounded font-mono-code">coordinates: [Longitude, Latitude]</code> dan <code class="bg-slate-100 px-1 rounded font-mono-code">objUrl: './models/nama_file_anda.obj'</code>.
+          </li>
+          <li>
+            <strong>Upload ke GitHub:</strong> Buat repository baru di GitHub, upload <code class="bg-slate-100 px-1 rounded font-mono-code">index.html</code> dan folder <code class="bg-slate-100 px-1 rounded font-mono-code">models/</code> berisi file <code class="bg-slate-100 px-1 rounded font-mono-code">.obj</code> Anda.
+          </li>
+          <li>
+            <strong>Aktifkan GitHub Pages:</strong> Masuk ke menu <strong>Settings &rarr; Pages</strong> di repository GitHub Anda, pilih Branch <code class="bg-slate-100 px-1 rounded font-mono-code">main</code> dan folder <code class="bg-slate-100 px-1 rounded font-mono-code">/ (root)</code>, lalu klik <strong>Save</strong>. Link WebGIS 3D Anda akan langsung online!
+          </li>
+        </ol>
+
+        <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900">
+          <strong>Catatan Lokal:</strong> Jika membuka <code class="font-mono-code">index.html</code> langsung dengan klik dua kali (<code class="font-mono-code">file://</code>), browser memblokir pembacaan file <code class="font-mono-code">.obj</code> eksternal karena keamanan CORS. Gunakan tombol <em>"Pilih File .OBJ dari Perangkat"</em> di Tab 3 untuk preview lokal, atau langsung upload ke GitHub Pages (<code class="font-mono-code">https://</code>) agar otomatis termuat.
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button id="close-guide-btn-bottom" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl">
+          Mengerti, Tutup Panduan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       LOGIKA UTAMA WEBGIS 3D (KONFIGURASI, MAPLIBRE GL, & THREE.JS OBJ)
+  ====================================================================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. KONFIGURASI DATA INVENTARIS BANGUNAN (EDIT BAGIAN INI SESUAI DATA ANDA)
+     * =========================================================================
+     * - coordinates: [Longitude, Latitude] lokasi titik tengah bangunan Anda.
+     * - objUrl: Path relatif file .obj di dalam repository GitHub Anda.
+     *   Jika file .obj belum ditemukan, sistem otomatis menampilkan model 3D
+     *   arsitektur bawaan sehingga WebGIS tetap langsung tampil sempurna.
+     */
+    const MAP_INITIAL_CENTER = [107.61035, -6.89145]; // Contoh: Kawasan Kampus / Perkantoran Bandung
+    const MAP_INITIAL_ZOOM = 17.6;
+
+    const BUILDINGS_CONFIG = [
+      {
+        id: 'BLD-01',
+        code: 'AST-2024-001',
+        name: 'Gedung Utama Rektorat (Fokus OBJ)',
+        coordinates: [107.61015, -6.89135],
+        altitude: 0,
+        objUrl: './models/gedung_utama.obj', // <-- Taruh file .obj Anda di folder models/ dengan nama ini
+        fallbackType: 'main_tower',          // Model 3D cadangan jika file .obj belum di-upload
+        scale: 1.0,
+        rotationDeg: 15,
+        color: '#2563eb',
+        condition: 'Baik',
+        buildingFunction: 'Kantor Pusat & Administrasi',
+        floors: 4,
+        areaSqm: 3450,
+        yearBuilt: 2019,
+        description: 'Bangunan utama fokus inventaris 3D. Mendukung pemuatan langsung file .obj dari repository GitHub.'
+      },
+      {
+        id: 'BLD-02',
+        code: 'AST-2024-002',
+        name: 'Gedung Laboratorium & Riset Terpadu',
+        coordinates: [107.61085, -6.89115],
+        altitude: 0,
+        objUrl: './models/gedung_lab.obj',
+        fallbackType: 'l_wing',
+        scale: 1.0,
+        rotationDeg: -10,
+        color: '#10b981',
+        condition: 'Baik',
+        buildingFunction: 'Laboratorium & Riset',
+        floors: 3,
+        areaSqm: 2300,
+        yearBuilt: 2021,
+        description: 'Fasilitas laboratorium geospasial, server data, dan ruang praktikum terpadu.'
+      },
+      {
+        id: 'BLD-03',
+        code: 'AST-2024-003',
+        name: 'Gedung Arsip & Logistik Lama',
+        coordinates: [107.61045, -6.89195],
+        altitude: 0,
+        objUrl: './models/gedung_arsip.obj',
+        fallbackType: 'hall',
+        scale: 1.0,
+        rotationDeg: 15,
+        color: '#f59e0b',
+        condition: 'Renovasi',
+        buildingFunction: 'Penyimpanan Arsip & Logistik',
+        floors: 2,
+        areaSqm: 1700,
+        yearBuilt: 2008,
+        description: 'Bangunan penyimpanan inventaris fisik yang sedang dalam tahap pemeliharaan struktur atap.'
+      }
+    ];
+
+    /**
+     * Data GeoJSON Bangunan Konteks Sekitar (agar lingkungan 3D di atas OSM tampak hidup)
+     */
+    const CONTEXT_BUILDINGS_GEOJSON = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name: 'Blok Perkantoran Utara', height: 14 },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[107.6094, -6.8907], [107.6098, -6.8906], [107.6099, -6.8909], [107.6095, -6.8910], [107.6094, -6.8907]]]
+          }
+        },
+        {
+          type: 'Feature',
+          properties: { name: 'Aula Serbaguna', height: 11 },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[107.6112, -6.8916], [107.6117, -6.8915], [107.6118, -6.8919], [107.6113, -6.8920], [107.6112, -6.8916]]]
+          }
+        },
+        {
+          type: 'Feature',
+          properties: { name: 'Pos Keamanan & Gerbang', height: 6 },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[107.6096, -6.8918], [107.6099, -6.8917], [107.6100, -6.8920], [107.6097, -6.8921], [107.6096, -6.8918]]]
+          }
+        }
+      ]
+    };
+
+    // =========================================================================
+    // 2. STATE APLIKASI GLOBAL
+    // =========================================================================
+    let selectedBuildingId = BUILDINGS_CONFIG[0].id;
+    let colorQueryMode = 'custom'; // 'custom' | 'condition' | 'function'
+    let isWireframeMode = false;
+    let isObjLayerVisible = true;
+    let globalOpacity = 1.0;
+
+    // Menyimpan referensi objek Three.js per bangunan
+    const buildingMeshes = {}; // { [id]: { rootGroup, materialList, baseScale } }
+    const mapMarkers = [];
+
+    // =========================================================================
+    // 3. UTILITAS NOTIFIKASI & PEMBANTU WARNA
+    // =========================================================================
+    let toastTimeout;
+    function showToast(message, type = 'info') {
+      const toast = document.getElementById('toast-notification');
+      const msgEl = document.getElementById('toast-message');
+      const dotEl = document.getElementById('toast-dot');
+
+      msgEl.textContent = message;
+      dotEl.className = 'w-2 h-2 rounded-full ' + (
+        type === 'success' ? 'bg-emerald-400' :
+        type === 'warning' ? 'bg-amber-400' : 'bg-sky-400'
+      );
+
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 3600);
+    }
+
+    function getConditionColor(condition) {
+      if (condition === 'Baik') return '#10b981';
+      if (condition === 'Renovasi') return '#f59e0b';
+      return '#ef4444';
+    }
+
+    function getFunctionColor(func) {
+      if (func.includes('Kantor')) return '#2563eb';
+      if (func.includes('Laboratorium')) return '#8b5cf6';
+      return '#06b6d4';
+    }
+
+    function getEffectiveBuildingColor(building) {
+      if (colorQueryMode === 'condition') return getConditionColor(building.condition);
+      if (colorQueryMode === 'function') return getFunctionColor(building.buildingFunction);
+      return building.color;
+    }
+
+    // =========================================================================
+    // 4. INISIALISASI PETA MAPLIBRE GL + OPENSTREETMAP RASTER BASEMAP
+    // =========================================================================
+    const map = new maplibregl.Map({
+      container: 'map',
+      center: MAP_INITIAL_CENTER,
+      zoom: MAP_INITIAL_ZOOM,
+      pitch: 60,
+      bearing: -20,
+      antialias: true,
+      style: {
+        version: 8,
+        sources: {
+          'osm-standard': {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            attribution: '© OpenStreetMap contributors'
+          },
+          'osm-topo': {
+            type: 'raster',
+            tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            attribution: '© OpenTopoMap (CC-BY-SA)'
+          },
+          'carto-dark': {
+            type: 'raster',
+            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+            tileSize: 256,
+            attribution: '© OpenStreetMap, © CARTO'
+          },
+          'context-buildings': {
+            type: 'geojson',
+            data: CONTEXT_BUILDINGS_GEOJSON
+          }
+        },
+        layers: [
+          {
+            id: 'basemap-osm',
+            type: 'raster',
+            source: 'osm-standard',
+            layout: { visibility: 'visible' }
+          },
+          {
+            id: 'basemap-topo',
+            type: 'raster',
+            source: 'osm-topo',
+            layout: { visibility: 'none' }
+          },
+          {
+            id: 'basemap-dark',
+            type: 'raster',
+            source: 'carto-dark',
+            layout: { visibility: 'none' }
+          },
+          {
+            id: 'context-buildings-3d',
+            type: 'fill-extrusion',
+            source: 'context-buildings',
+            paint: {
+              'fill-extrusion-color': '#94a3b8',
+              'fill-extrusion-height': ['get', 'height'],
+              'fill-extrusion-base': 0,
+              'fill-extrusion-opacity': 0.55
+            }
+          }
+        ]
+      }
+    });
+
+    // Tambahkan kontrol navigasi kompas/zoom & skala jarak
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
+
+    // Tampilkan koordinat kursor secara real-time di footer panel
+    map.on('mousemove', (e) => {
+      document.getElementById('cursor-coords').textContent =
+        `${e.lngLat.lng.toFixed(5)}, ${e.lngLat.lat.toFixed(5)}`;
+    });
+
+    // =========================================================================
+    // 5. PEMBUAT MODEL 3D ARSITEKTUR CADANGAN (JIKA .OBJ EKSTERNAL BELUM ADA)
+    // =========================================================================
+    function createArchitecturalFallbackModel(type, material) {
+      const group = new THREE.Group();
+
+      // Alas pondasi bangunan
+      const baseGeo = new THREE.BoxGeometry(24, 1.2, 18);
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+      const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+      baseMesh.position.y = 0.6;
+      group.add(baseMesh);
+
+      if (type === 'main_tower') {
+        // Gedung Utama Bertingkat + Menara Atap + Pintu Masuk
+        const bodyGeo = new THREE.BoxGeometry(20, 16, 14);
+        const bodyMesh = new THREE.Mesh(bodyGeo, material);
+        bodyMesh.position.y = 9.2;
+        group.add(bodyMesh);
+
+        // Tingkat Atas (Penthouse / Ruang Kontrol)
+        const topGeo = new THREE.BoxGeometry(12, 5, 9);
+        const topMesh = new THREE.Mesh(topGeo, material);
+        topMesh.position.y = 19.7;
+        group.add(topMesh);
+
+        // Kanopi Pintu Masuk
+        const canopyGeo = new THREE.BoxGeometry(6, 0.8, 4);
+        const canopyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+        const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+        canopy.position.set(0, 4.2, 8.5);
+        group.add(canopy);
+      } else if (type === 'l_wing') {
+        // Gedung Bentuk L (Laboratorium)
+        const wingA = new THREE.Mesh(new THREE.BoxGeometry(20, 12, 10), material);
+        wingA.position.set(0, 7.2, -2);
+        group.add(wingA);
+
+        const wingB = new THREE.Mesh(new THREE.BoxGeometry(9, 12, 16), material);
+        wingB.position.set(-5.5, 7.2, 2);
+        group.add(wingB);
+      } else {
+        // Gedung Aula / Arsip dengan Atap Limas
+        const hallBody = new THREE.Mesh(new THREE.BoxGeometry(22, 9, 13), material);
+        hallBody.position.y = 5.7;
+        group.add(hallBody);
+
+        const roofGeo = new THREE.ConeGeometry(14, 4.5, 4);
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+        const roof = new THREE.Mesh(roofGeo, roofMat);
+        roof.position.y = 12.4;
+        roof.rotation.y = Math.PI / 4;
+        group.add(roof);
+      }
+
+      return group;
+    }
+
+    /**
+     * Normalisasi model .OBJ agar titik pusat bawahnya tepat menyentuh tanah (Y = 0)
+     * dan ukurannya proporsional di atas peta geografis.
+     */
+    function normalizeObjGroup(objGroup, targetSizeMeters = 24) {
+      const box = new THREE.Box3().setFromObject(objGroup);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const autoScale = targetSizeMeters / maxDim;
+
+      objGroup.scale.multiplyScalar(autoScale);
+
+      // Hitung ulang bounding box setelah di-scale
+      const scaledBox = new THREE.Box3().setFromObject(objGroup);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+
+      // Pusatkan X & Z ke (0,0), dan tempelkan bagian bawah (min.y) ke Y = 0
+      objGroup.position.x -= scaledCenter.x;
+      objGroup.position.z -= scaledCenter.z;
+      objGroup.position.y -= scaledBox.min.y;
+    }
+
+    // =========================================================================
+    // 6. CUSTOM LAYER THREE.JS DI DALAM MAPLIBRE (RENDERING 3D GEOSPASIAL)
+    // =========================================================================
+    const threeCustomLayer = {
+      id: '3d-obj-buildings-layer',
+      type: 'custom',
+      renderingMode: '3d',
+
+      onAdd: function (mapInstance, gl) {
+        this.camera = new THREE.Camera();
+        this.scene = new THREE.Scene();
+
+        // Pencahayaan 3D agar bayangan dan kontur gedung .OBJ terlihat jelas
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.68);
+        this.scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffffff, 0.85);
+        sunLight.position.set(80, 160, 100);
+        this.scene.add(sunLight);
+
+        const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.35);
+        fillLight.position.set(-80, 90, -60);
+        this.scene.add(fillLight);
+
+        const objLoader = new THREE.OBJLoader();
+        let loadedObjCount = 0;
+
+        // Muat setiap bangunan dari BUILDINGS_CONFIG
+        BUILDINGS_CONFIG.forEach((bld) => {
+          const mercatorCoord = maplibregl.MercatorCoordinate.fromLngLat(
+            bld.coordinates,
+            bld.altitude || 0
+          );
+          const meterScale = mercatorCoord.meterInMercatorCoordinateUnits();
+
+          // Root group yang diposisikan di koordinat geografis bangunan
+          const geoGroup = new THREE.Group();
+          geoGroup.position.set(mercatorCoord.x, mercatorCoord.y, mercatorCoord.z);
+          // Konversi sistem koordinat Three.js (Y-up) ke MapLibre (Z-up)
+          geoGroup.rotation.x = Math.PI / 2;
+          geoGroup.scale.set(
+            meterScale * bld.scale,
+            meterScale * bld.scale,
+            meterScale * bld.scale
+          );
+
+          // Inner group untuk rotasi azimuth pengguna
+          const modelPivot = new THREE.Group();
+          modelPivot.rotation.y = THREE.MathUtils.degToRad(bld.rotationDeg || 0);
+          geoGroup.add(modelPivot);
+
+          const initialMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(getEffectiveBuildingColor(bld)),
+            roughness: 0.45,
+            metalness: 0.15,
+            transparent: true,
+            opacity: globalOpacity,
+            wireframe: isWireframeMode
+          });
+
+          buildingMeshes[bld.id] = {
+            geoGroup,
+            modelPivot,
+            meterScale,
+            materials: [initialMat]
+          };
+
+          this.scene.add(geoGroup);
+
+          // Coba muat file .OBJ dari path GitHub (./models/...)
+          objLoader.load(
+            bld.objUrl,
+            (loadedObj) => {
+              loadedObj.traverse((child) => {
+                if (child.isMesh) {
+                  child.material = initialMat;
+                }
+              });
+              normalizeObjGroup(loadedObj, 26);
+              modelPivot.add(loadedObj);
+              loadedObjCount++;
+              document.getElementById('stat-obj-status').textContent = `${loadedObjCount} OBJ Aktif`;
+              map.triggerRepaint();
+            },
+            undefined,
+            () => {
+              // Jika file .obj belum ditaruh di folder models/, gunakan model 3D arsitektur bawaan
+              const fallbackModel = createArchitecturalFallbackModel(bld.fallbackType, initialMat);
+              modelPivot.add(fallbackModel);
+              map.triggerRepaint();
+            }
+          );
+        });
+
+        this.renderer = new THREE.WebGLRenderer({
+          canvas: mapInstance.getCanvas(),
+          context: gl,
+          antialias: true
+        });
+        this.renderer.autoClear = false;
+      },
+
+      render: function (gl, matrix) {
+        if (!isObjLayerVisible) return;
+        this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
+        this.renderer.resetState();
+        this.renderer.render(this.scene, this.camera);
+        map.triggerRepaint();
+      }
+    };
+
+    map.on('load', () => {
+      map.addLayer(threeCustomLayer);
+      initBuildingMarkers();
+      renderBuildingList();
+      selectBuilding(BUILDINGS_CONFIG[0].id, false);
+    });
+
+    // =========================================================================
+    // 7. MARKER LOKASI INTERAKTIF DI ATAS PETA
+    // =========================================================================
+    function initBuildingMarkers() {
+      BUILDINGS_CONFIG.forEach((bld) => {
+        const el = document.createElement('div');
+        el.className = 'cursor-pointer group';
+        el.innerHTML = `
+          <div class="flex flex-col items-center -translate-y-4 transition-transform group-hover:scale-110">
+            <div class="px-2 py-0.5 rounded-md bg-slate-900/90 text-white text-[10px] font-bold shadow-md border border-white/20 whitespace-nowrap mb-1">
+              ${bld.code}
+            </div>
+            <div class="w-3.5 h-3.5 rounded-full bg-sky-500 border-2 border-white shadow-lg"></div>
+          </div>
+        `;
+
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectBuilding(bld.id, true);
+        });
+
+        const marker = new maplibregl.Marker({ element: el })
+          .setLngLat(bld.coordinates)
+          .addTo(map);
+
+        mapMarkers.push(marker);
+      });
+    }
+
+    // =========================================================================
+    // 8. FUNGSI QUERY, NAVIGASI BANGUNAN, & PEMBARUAN SIMBOLOGI WARNA
+    // =========================================================================
+    function renderBuildingList() {
+      const container = document.getElementById('building-list');
+      const searchText = document.getElementById('building-search').value.toLowerCase();
+      const condFilter = document.getElementById('condition-filter').value;
+
+      const filtered = BUILDINGS_CONFIG.filter((b) => {
+        const matchesText =
+          b.name.toLowerCase().includes(searchText) ||
+          b.code.toLowerCase().includes(searchText) ||
+          b.buildingFunction.toLowerCase().includes(searchText);
+        const matchesCond = condFilter === 'ALL' || b.condition === condFilter;
+        return matchesText && matchesCond;
+      });
+
+      container.innerHTML = '';
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-4 text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+            Tidak ada bangunan yang cocok dengan query pencarian.
+          </div>
+        `;
+        return;
+      }
+
+      filtered.forEach((bld) => {
+        const isSelected = bld.id === selectedBuildingId;
+        const badgeColor =
+          bld.condition === 'Baik'
+            ? 'bg-emerald-100 text-emerald-700'
+            : bld.condition === 'Renovasi'
+            ? 'bg-amber-100 text-amber-700'
+            : 'bg-rose-100 text-rose-700';
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 ${
+          isSelected
+            ? 'bg-sky-50 border-sky-500 ring-1 ring-sky-500 shadow-sm'
+            : 'bg-white hover:bg-slate-50 border-slate-200'
+        }`;
+
+        card.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${getEffectiveBuildingColor(bld)}"></span>
+              <span class="font-mono-code text-[10px] font-semibold text-slate-500">${bld.code}</span>
+            </div>
+            <div class="text-xs font-bold text-slate-800 truncate mt-0.5">${bld.name}</div>
+            <div class="text-[11px] text-slate-500 truncate">${bld.buildingFunction} • ${bld.floors} Lt</div>
+          </div>
+          <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full shrink-0 ${badgeColor}">
+            ${bld.condition}
+          </span>
+        `;
+
+        card.addEventListener('click', () => selectBuilding(bld.id, true));
+        container.appendChild(card);
+      });
+    }
+
+    function selectBuilding(id, flyToLocation = true) {
+      selectedBuildingId = id;
+      const bld = BUILDINGS_CONFIG.find((b) => b.id === id);
+      if (!bld) return;
+
+      // Perbarui Kartu Detail Atribut
+      document.getElementById('detail-code').textContent = bld.code;
+      document.getElementById('detail-name').textContent = bld.name;
+      document.getElementById('detail-desc').textContent = bld.description;
+      document.getElementById('detail-function').textContent = bld.buildingFunction;
+      document.getElementById('detail-floors').textContent = `${bld.floors} Lantai`;
+      document.getElementById('detail-area').textContent = `${bld.areaSqm.toLocaleString('id-ID')} m²`;
+      document.getElementById('detail-year').textContent = bld.yearBuilt;
+      document.getElementById('detail-coords').textContent = `${bld.coordinates[0].toFixed(6)}, ${bld.coordinates[1].toFixed(6)}`;
+      document.getElementById('detail-obj-path').textContent = bld.objUrl;
+
+      const badge = document.getElementById('detail-condition-badge');
+      badge.textContent = bld.condition;
+      badge.className =
+        'px-2 py-0.5 text-[11px] font-semibold rounded-full ' +
+        (bld.condition === 'Baik'
+          ? 'bg-emerald-100 text-emerald-700'
+          : bld.condition === 'Renovasi'
+          ? 'bg-amber-100 text-amber-700'
+          : 'bg-rose-100 text-rose-700');
+
+      // Sinkronkan slider skala, rotasi, & color picker dengan gedung terpilih
+      document.getElementById('building-color-picker').value = bld.color;
+      document.getElementById('model-scale-slider').value = bld.scale;
+      document.getElementById('scale-val').textContent = `${bld.scale.toFixed(1)}x`;
+      document.getElementById('model-rotation-slider').value = bld.rotationDeg;
+      document.getElementById('rotation-val').textContent = `${bld.rotationDeg}°`;
+
+      renderBuildingList();
+
+      if (flyToLocation) {
+        map.flyTo({
+          center: bld.coordinates,
+          zoom: 18.4,
+          pitch: 62,
+          bearing: -15,
+          duration: 1400,
+          essential: true
+        });
+        showToast(`Menuju lokasi: ${bld.name}`, 'info');
+      }
+    }
+
+    function applyAllBuildingColors() {
+      BUILDINGS_CONFIG.forEach((bld) => {
+        const entry = buildingMeshes[bld.id];
+        if (!entry) return;
+        const hex = getEffectiveBuildingColor(bld);
+        entry.materials.forEach((mat) => {
+          mat.color.set(hex);
+          mat.opacity = globalOpacity;
+          mat.wireframe = isWireframeMode;
+          mat.needsUpdate = true;
+        });
+      });
+      renderBuildingList();
+      map.triggerRepaint();
+    }
+
+    // =========================================================================
+    // 9. EVENT LISTENERS KONTROL UI (LAYER, QUERY, WARNA, UPLOAD .OBJ)
+    // =========================================================================
+
+    // Toggle Sidebar Buka/Tutup
+    const sidebarPanel = document.getElementById('sidebar-panel');
+    document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+      sidebarPanel.classList.toggle('-translate-x-[120%]');
+    });
+
+    // Navigasi Tab di Side Panel
+    document.querySelectorAll('.sidebar-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        document.querySelectorAll('.sidebar-tab').forEach((b) => {
+          b.classList.remove('active', 'bg-white', 'text-sky-700', 'shadow-sm');
+          b.classList.add('text-slate-600');
+        });
+        tabBtn.classList.add('active', 'bg-white', 'text-sky-700', 'shadow-sm');
+        tabBtn.classList.remove('text-slate-600');
+
+        const targetId = tabBtn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-content').forEach((tc) => tc.classList.add('hidden'));
+        document.getElementById(targetId).classList.remove('hidden');
+      });
+    });
+
+    // Pemilih Basemap (OSM Standar / Topografi / Gelap)
+    document.querySelectorAll('.basemap-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.basemap-btn').forEach((b) => {
+          b.classList.remove('bg-sky-600', 'text-white');
+          b.classList.add('text-slate-600');
+        });
+        btn.classList.add('bg-sky-600', 'text-white');
+        btn.classList.remove('text-slate-600');
+
+        const mode = btn.getAttribute('data-basemap');
+        const basemapCheckbox = document.getElementById('layer-basemap').checked;
+
+        map.setLayoutProperty('basemap-osm', 'visibility', basemapCheckbox && mode === 'osm' ? 'visible' : 'none');
+        map.setLayoutProperty('basemap-topo', 'visibility', basemapCheckbox && mode === 'topo' ? 'visible' : 'none');
+        map.setLayoutProperty('basemap-dark', 'visibility', basemapCheckbox && mode === 'dark' ? 'visible' : 'none');
+      });
+    });
+
+    // Tombol Reset Kamera Utama
+    document.getElementById('reset-camera-btn').addEventListener('click', () => {
+      map.flyTo({
+        center: MAP_INITIAL_CENTER,
+        zoom: MAP_INITIAL_ZOOM,
+        pitch: 60,
+        bearing: -20,
+        duration: 1200
+      });
+    });
+
+    // Search & Filter Kondisi Bangunan
+    document.getElementById('building-search').addEventListener('input', renderBuildingList);
+    document.getElementById('condition-filter').addEventListener('change', renderBuildingList);
+
+    // Checkbox Kontrol Layer
+    document.getElementById('layer-basemap').addEventListener('change', (e) => {
+      const activeMode = document.querySelector('.basemap-btn.bg-sky-600').getAttribute('data-basemap');
+      const vis = e.target.checked ? 'visible' : 'none';
+      map.setLayoutProperty('basemap-osm', 'visibility', activeMode === 'osm' ? vis : 'none');
+      map.setLayoutProperty('basemap-topo', 'visibility', activeMode === 'topo' ? vis : 'none');
+      map.setLayoutProperty('basemap-dark', 'visibility', activeMode === 'dark' ? vis : 'none');
+    });
+
+    document.getElementById('layer-3d-obj').addEventListener('change', (e) => {
+      isObjLayerVisible = e.target.checked;
+      map.triggerRepaint();
+    });
+
+    document.getElementById('layer-context-buildings').addEventListener('change', (e) => {
+      map.setLayoutProperty('context-buildings-3d', 'visibility', e.target.checked ? 'visible' : 'none');
+    });
+
+    document.getElementById('layer-markers').addEventListener('change', (e) => {
+      mapMarkers.forEach((m) => {
+        m.getElement().style.display = e.target.checked ? 'block' : 'none';
+      });
+    });
+
+    document.getElementById('layer-wireframe').addEventListener('change', (e) => {
+      isWireframeMode = e.target.checked;
+      applyAllBuildingColors();
+    });
+
+    // Slider Kemiringan Pitch Kamera
+    document.getElementById('camera-pitch-slider').addEventListener('input', (e) => {
+      const pitchVal = Number(e.target.value);
+      document.getElementById('pitch-value').textContent = `${pitchVal}°`;
+      map.setPitch(pitchVal);
+    });
+
+    // Query Mode Simbologi Warna
+    document.getElementById('color-query-mode').addEventListener('change', (e) => {
+      colorQueryMode = e.target.value;
+      const manualBox = document.getElementById('manual-color-box');
+      const legendBox = document.getElementById('symbology-legend');
+
+      if (colorQueryMode === 'custom') {
+        manualBox.classList.remove('hidden');
+        legendBox.classList.add('hidden');
+      } else if (colorQueryMode === 'condition') {
+        manualBox.classList.add('hidden');
+        legendBox.classList.remove('hidden');
+        legendBox.innerHTML = `
+          <div class="font-bold text-slate-700 mb-1">Legenda Kondisi Fisik:</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-emerald-500"></span> Kondisi Baik</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-amber-500"></span> Perlu Renovasi</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-red-500"></span> Rusak / Prioritas</div>
+        `;
+      } else if (colorQueryMode === 'function') {
+        manualBox.classList.add('hidden');
+        legendBox.classList.remove('hidden');
+        legendBox.innerHTML = `
+          <div class="font-bold text-slate-700 mb-1">Legenda Fungsi Aset:</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-blue-600"></span> Kantor & Administrasi</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-violet-500"></span> Laboratorium & Riset</div>
+          <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-cyan-500"></span> Arsip & Logistik</div>
+        `;
+      }
+      applyAllBuildingColors();
+    });
+
+    // Color Picker & Swatches Manual
+    document.getElementById('building-color-picker').addEventListener('input', (e) => {
+      const bld = BUILDINGS_CONFIG.find((b) => b.id === selectedBuildingId);
+      if (!bld) return;
+      bld.color = e.target.value;
+      applyAllBuildingColors();
+    });
+
+    document.querySelectorAll('.color-swatch').forEach((swatch) => {
+      swatch.addEventListener('click', () => {
+        const hex = swatch.getAttribute('data-color');
+        document.getElementById('building-color-picker').value = hex;
+        const bld = BUILDINGS_CONFIG.find((b) => b.id === selectedBuildingId);
+        if (bld) {
+          bld.color = hex;
+          applyAllBuildingColors();
+        }
+      });
+    });
+
+    // Slider Opacity, Skala, & Rotasi
+    document.getElementById('model-opacity-slider').addEventListener('input', (e) => {
+      globalOpacity = Number(e.target.value) / 100;
+      document.getElementById('opacity-val').textContent = `${e.target.value}%`;
+      applyAllBuildingColors();
+    });
+
+    document.getElementById('model-scale-slider').addEventListener('input', (e) => {
+      const scaleFactor = Number(e.target.value);
+      document.getElementById('scale-val').textContent = `${scaleFactor.toFixed(1)}x`;
+      const bld = BUILDINGS_CONFIG.find((b) => b.id === selectedBuildingId);
+      const entry = buildingMeshes[selectedBuildingId];
+      if (bld && entry) {
+        bld.scale = scaleFactor;
+        const s = entry.meterScale * scaleFactor;
+        entry.geoGroup.scale.set(s, s, s);
+        map.triggerRepaint();
+      }
+    });
+
+    document.getElementById('model-rotation-slider').addEventListener('input', (e) => {
+      const deg = Number(e.target.value);
+      document.getElementById('rotation-val').textContent = `${deg}°`;
+      const bld = BUILDINGS_CONFIG.find((b) => b.id === selectedBuildingId);
+      const entry = buildingMeshes[selectedBuildingId];
+      if (bld && entry) {
+        bld.rotationDeg = deg;
+        entry.modelPivot.rotation.y = THREE.MathUtils.degToRad(deg);
+        map.triggerRepaint();
+      }
+    });
+
+    // Upload File .OBJ Lokal untuk Preview Langsung di Browser
+    document.getElementById('upload-obj-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (event) {
+        try {
+          const objText = event.target.result;
+          const loader = new THREE.OBJLoader();
+          const parsedObj = loader.parse(objText);
+
+          const bld = BUILDINGS_CONFIG.find((b) => b.id === selectedBuildingId);
+          const entry = buildingMeshes[selectedBuildingId];
+          if (!bld || !entry) return;
+
+          // Bersihkan mesh lama pada bangunan terpilih
+          while (entry.modelPivot.children.length > 0) {
+            entry.modelPivot.remove(entry.modelPivot.children[0]);
+          }
+
+          const customMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(getEffectiveBuildingColor(bld)),
+            roughness: 0.45,
+            metalness: 0.15,
+            transparent: true,
+            opacity: globalOpacity,
+            wireframe: isWireframeMode
+          });
+
+          parsedObj.traverse((child) => {
+            if (child.isMesh) {
+              child.material = customMat;
+            }
+          });
+
+          normalizeObjGroup(parsedObj, 26);
+          entry.modelPivot.add(parsedObj);
+          entry.materials = [customMat];
+
+          // Perbarui info path di panel atribut
+          bld.objUrl = `./models/${file.name}`;
+          document.getElementById('detail-obj-path').textContent = bld.objUrl;
+          document.getElementById('stat-obj-status').textContent = 'OBJ Dimuat!';
+
+          map.triggerRepaint();
+          showToast(`Berhasil memuat model 3D: ${file.name}`, 'success');
+        } catch (err) {
+          showToast('Gagal membaca file .OBJ. Pastikan format file valid.', 'warning');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Modal Panduan GitHub
+    const guideModal = document.getElementById('github-guide-modal');
+    document.getElementById('open-guide-btn').addEventListener('click', () => {
+      guideModal.classList.remove('hidden');
+      guideModal.classList.add('flex');
+    });
+    ['close-guide-btn', 'close-guide-btn-bottom'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', () => {
+        guideModal.classList.add('hidden');
+        guideModal.classList.remove('flex');
+      });
+    });
+  </script>
+</body>
+</html>
